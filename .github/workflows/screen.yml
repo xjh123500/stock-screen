@@ -1,0 +1,37 @@
+name: A股主板每日筛选
+
+on:
+  schedule:
+    # UTC 06:26 = 北京时间周一至周五 14:26
+    # GitHub 定时任务有数分钟抖动，脚本内部会等到北京时间 14:30 才开始筛
+    - cron: '26 6 * * 1-5'
+  workflow_dispatch: {}   # 支持在 Actions 页面手动触发验证
+
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TZ: Asia/Shanghai   # 让脚本内的 14:30 / 14:40 按北京时间计算
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 14:30 开始串行筛选，14:40 终评
+        run: python stock_screener.py --wait-start 14:30 --hold-until 14:40 --out result.json
+
+      - name: 微信推送结果（未配置 SendKey 时自动跳过）
+        run: python notify.py result.json
+        env:
+          SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
+
+      - name: 提交结果供网页展示
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "actions@github.com"
+          git add result.json
+          git diff --cached --quiet || git commit -m "筛选结果 $(date +%F)"
+          git push
