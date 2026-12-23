@@ -7,6 +7,9 @@ on:
     - cron: '26 6 * * 1-5'
   workflow_dispatch: {}   # 支持在 Actions 页面手动触发验证
 
+permissions:
+  contents: write         # 允许任务把筛选结果提交回仓库
+
 jobs:
   screen:
     runs-on: ubuntu-latest
