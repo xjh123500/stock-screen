@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>A股主板每日筛选结果</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --text: #1c1c1e; --muted: #8a8f99;
+    --red: #c00000; --green: #375623; --line: #e5e7eb;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text);
+         font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         padding: 14px; max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 6px 0 4px; }
+  .meta { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+  .card { background: var(--card); border-radius: 12px; padding: 14px;
+          margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .card h2 { font-size: 15px; margin-bottom: 10px; }
+  .funnel { font-size: 13px; line-height: 1.9; }
+  .funnel span { color: var(--muted); }
+  .stock { border-top: 1px solid var(--line); padding: 10px 0; }
+  .stock:first-of-type { border-top: none; }
+  .stock .head { display: flex; justify-content: space-between; align-items: baseline; }
+  .stock .name { font-size: 16px; font-weight: 600; }
+  .stock .code { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .stock .pct { font-size: 16px; font-weight: 700; color: var(--red); }
+  .stock .pct.down { color: var(--green); }
+  .stock .detail { color: var(--muted); font-size: 12.5px; margin-top: 4px; line-height: 1.7; }
+  .empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
+  .badge { display: inline-block; background: #fff3e0; color: #b26a00;
+           font-size: 11px; border-radius: 6px; padding: 2px 8px; margin-left: 8px; }
+  .note { color: var(--muted); font-size: 12px; line-height: 1.7; margin-top: 6px; }
+  #refresh { border: 1px solid var(--line); background: var(--card); color: var(--text);
+             border-radius: 8px; padding: 8px 16px; font-size: 13px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+  <h1>A股主板每日筛选结果</h1>
+  <div class="meta">七道条件串行筛选 · 14:30 启动 · 14:40 终评（北京时间）</div>
+  <button id="refresh" onclick="load()">手动刷新</button>
+  <div id="content">加载中…</div>
+
+<script>
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
+function render(d){
+  let h = '';
+  if (d.status === 'non_trading_day') {
+    h += '<div class="card"><div class="empty">' + esc(d.message) + '</div></div>';
+    document.getElementById('content').innerHTML = h;
+    return;
+  }
+  h += '<div class="card"><h2>筛选漏斗</h2><div class="funnel">' +
+       d.stage_log.map(s => esc(s)).join('<br>') + '</div>' +
+       '<div class="note">数据时间：' + esc(d.run_at) + '（北京时间）</div></div>';
+
+  const stocks = d.stocks || [];
+  h += '<div class="card"><h2>最终命中 ' + stocks.length + ' 只</h2>';
+  if (!stocks.length) {
+    h += '<div class="empty">今日无同时满足全部 7 项条件的股票</div>';
+  }
+  stocks.forEach(s => {
+    const pctCls = s.pct >= 0 ? '' : ' down';
+    h += '<div class="stock"><div class="head"><div><span class="name">' + esc(s.name) +
+         '</span><span class="code">' + esc(s.code) + '</span></div>' +
+         '<div class="pct' + pctCls + '">' + esc(s.pct) + '%</div></div>' +
+         '<div class="detail">现价 ' + esc(s.price) + ' · 换手率 ' + esc(s.turnover) +
+         '% · 量比 ' + esc(s.liangbi) + ' · 总市值 ' + esc(s.mcap_yi) + ' 亿<br>' +
+         '近20日涨停：' + esc((s.zt_days||[]).join('、') || '-') + '<br>' +
+         '开盘以来涨 ' + esc(s.gain_vs_open) + '%（同期大盘 ' + esc(s.index_gain) + '%）</div></div>';
+  });
+  h += '</div>';
+
+  const pre = d.pre_final_stocks || [];
+  if (pre.length) {
+    h += '<div class="card"><h2>终评前候选<span class="badge">14:40 终评前的名单</span></h2>';
+    pre.forEach(s => {
+      h += '<div class="stock"><div class="head"><div><span class="name">' + esc(s.name) +
+           '</span><span class="code">' + esc(s.code) + '</span></div>' +
+           '<div class="pct">' + esc(s.pct) + '%</div></div>' +
+           '<div class="detail">现价 ' + esc(s.price) + ' · 换手率 ' + esc(s.turnover) +
+           '% · 量比 ' + esc(s.liangbi) + ' · 总市值 ' + esc(s.mcap_yi) + ' 亿</div></div>';
+    });
+    h += '</div>';
+  }
+  document.getElementById('content').innerHTML = h;
+}
+
+function load(){
+  fetch('result.json?t=' + Date.now())
+    .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(render)
+    .catch(e => {
+      document.getElementById('content').innerHTML =
+        '<div class="card"><div class="empty">暂无结果数据（首次部署后，等 14:30 的定时任务跑完即会出现）' +
+        (e === 404 ? '<br>result.json 尚未生成' : '') + '</div></div>';
+    });
+}
+load();
+// 14:30–15:00 之间每 30 秒自动刷新，其余时间每 5 分钟
+setInterval(load, 30000);
+</script>
+</body>
+</html>
