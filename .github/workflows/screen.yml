@@ -2,36 +2,57 @@ name: A股主板每日筛选
 
 on:
   schedule:
-    # UTC 06:26 = 北京时间周一至周五 14:26
-    # GitHub 定时任务有数分钟抖动，脚本内部会等到北京时间 14:30 才开始筛
-    - cron: '26 6 * * 1-5'
+    # GitHub 免费版定时任务在高峰期可能延迟数十分钟（甚至超过1小时），
+    # 因此提前安排多个触发点，任一先跑起来即可，脚本内部会等到 14:30 才开始筛：
+    # UTC 05:56 = 北京 13:56；UTC 06:11 = 北京 14:11；UTC 06:21 = 北京 14:21
+    - cron: '56 5 * * 1-5'
+    - cron: '11 6 * * 1-5'
+    - cron: '21 6 * * 1-5'
   workflow_dispatch: {}   # 支持在 Actions 页面手动触发验证
 
 permissions:
   contents: write         # 允许任务把筛选结果提交回仓库
 
+concurrency:
+  group: daily-screen     # 同一时刻只允许一个筛选任务运行
+  cancel-in-progress: false
+
 jobs:
   screen:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60   # 提前触发时需等待到 14:30，放宽超时
     env:
       TZ: Asia/Shanghai   # 让脚本内的 14:30 / 14:40 按北京时间计算
     steps:
       - uses: actions/checkout@v4
 
+      - name: 判断今日是否已完成筛选（防重复）
+        id: check
+        run: |
+          if [ -f result.json ] && grep -q "\"run_at\": \"$(date +%Y-%m-%d)" result.json; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "今日筛选已完成，本次触发跳过"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-python@v5
+        if: steps.check.outputs.skip != 'true'
         with:
           python-version: '3.12'
 
       - name: 14:30 开始串行筛选，14:40 终评
+        if: steps.check.outputs.skip != 'true'
         run: python stock_screener.py --wait-start 14:30 --hold-until 14:40 --out result.json
 
       - name: 微信推送结果（未配置 SendKey 时自动跳过）
+        if: steps.check.outputs.skip != 'true'
         run: python notify.py result.json
         env:
           SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
 
       - name: 提交结果供网页展示
+        if: steps.check.outputs.skip != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "actions@github.com"
